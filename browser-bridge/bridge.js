@@ -13,7 +13,7 @@ async function focusMokel(thread,bringToFront=true){
  const origin=new URL(config.server).origin;
  const tabs=await ext.tabs.query({url:origin+'/*'});
  const tab=tabs.find(t=>t.id===config.appTabId)||tabs.find(t=>t.active)||tabs[0];
- if(!tab)return;
+ if(!tab)throw Error('Open Mokel R1 to review the pending PC request.');
  await ext.scripting.executeScript({target:{tabId:tab.id},func:thread=>window.dispatchEvent(new CustomEvent('mokel-pc-review',{detail:thread})),args:[thread]});
  await focusTab(tab.id,bringToFront);
 }
