@@ -163,3 +163,23 @@ test('Perplexity one-tap landing adopts one saved session and rejects another',t
  assert.equal(sessions.nativeLocation('perplexity-login',saved).url,saved);
  assert.throws(()=>sessions.nativeLocation('perplexity-login','https://www.perplexity.ai/session/4c39f0e5-3506-4eba-a9d2-97534f75cedb'),/changed/);
 });
+
+test('a returning page keeps the same website connection and does not announce an automatic disconnect',t=>{
+ let now=0;
+ const sessions=new AgentSessions({now:()=>now});
+ const url='https://chatgpt.com/c/reload-test';
+ const connect=()=>{const {pairing}=sessions.pair({thread:'reload',site:'chatgpt',url,presentation:'external'});return sessions.claim(pairing.code,url,origin);};
+ const first=connect();
+ const presence=(clientId,active)=>sessions.presence({clientId,threads:['reload'],active});
+ presence('old',true);presence('old',false);
+ now=30000;sessions.sweep();
+ assert.equal(presence('new',true).agents[0].connection.id,first.connectionId);
+ assert.equal(sessions.authorize(first.token,origin).thread,'reload');
+ presence('new',false);
+ now=120000;sessions.sweep();
+ assert.equal(sessions.disconnected(first.token,origin),true);
+ assert.equal(sessions.shouldNotifyDisconnect(first.token,origin),false);
+ const second=connect();sessions.disconnect('reload',{notifyWebsite:true});
+ assert.equal(sessions.shouldNotifyDisconnect(second.token,origin),true);
+ assert.equal(sessions.shouldNotifyDisconnect(second.token,'chrome-extension://other'),false);
+});

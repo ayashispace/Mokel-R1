@@ -54,7 +54,7 @@ if(!hosted){
  localLedgerConfig={path:path.join(dataRoot,'project-ledger.encrypted'),encrypt,decrypt};
 }
 const requestContext=new AsyncLocalStorage(),tenants=new Map(),bridgeTokenOwners=new Map();let localTenant=null;
-const activeTenant=()=>{const value=requestContext.getStore();if(!value)throw new Error('No active Mokel browser session. Reload the page to reconnect.');return value;};
+const activeTenant=()=>{const value=requestContext.getStore();if(!value)throw new Error('No active Mokel browser session.');return value;};
 function scoped(name){return new Proxy(Object.create(null),{get(_target,key){const object=activeTenant()[name];const value=Reflect.get(object,key,object);return typeof value==='function'?value.bind(object):value;},set(_target,key,value){Reflect.set(activeTenant()[name],key,value);return true;},has(_target,key){return key in activeTenant()[name];},ownKeys(){return Reflect.ownKeys(activeTenant()[name]);},getOwnPropertyDescriptor(_target,key){const descriptor=Reflect.getOwnPropertyDescriptor(activeTenant()[name],key);return descriptor?{...descriptor,configurable:true}:undefined;}});}
 function scopedMap(name){return new Proxy(Object.create(null),{get(_target,key){const object=activeTenant()[name];const value=Reflect.get(object,key,object);return typeof value==='function'?value.bind(object):value;},set(_target,key,value){Reflect.set(activeTenant()[name],key,value);return true;},ownKeys(){return Reflect.ownKeys(activeTenant()[name]);}});}
 const settings=scoped('settings');
@@ -92,7 +92,7 @@ const catalogFor=async(id,key,base=settings.providerBases[id])=>{
 const publicProvider=p=>({id:p.id,name:p.name,keyUrl:p.keyUrl,custom:!!p.custom,local:!!p.local,moreOnly:!!p.moreOnly,...(p.custom||p.local?{base:settings.providerBases[p.id]||p.base}:{}),connected:isConnected(p.id)});
 const quickProviders=()=>mostUsedProviders([...PROVIDERS,...settings.customProviders].map(publicProvider),settings.providerUsage);
 const revisionKey=a=>JSON.stringify([a.thread,a.pcRevision,a.pcConfig?.kind==='github'?(a.path||''):path.win32.normalize(a.path||'').toLowerCase()]);
-const mime={'.jpeg':'image/jpeg','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.zip':'application/zip','.md':'text/plain; charset=utf-8'};
+const mime={'.apk':'application/vnd.android.package-archive','.jpeg':'image/jpeg','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.zip':'application/zip','.md':'text/plain; charset=utf-8'};
 function json(res,value,status=200){if(!Number.isInteger(status)||status<100||status>599)status=400;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value))}
 async function body(req,limit=30*1024*1024){if(Object.hasOwn(req,'mokelBody'))return req.mokelBody;const chunks=[];let size=0;for await(const b of req){size+=b.length;if(size>limit)throw Object.assign(new Error('This request exceeds Mokel’s 30 MB transfer limit. Your chat is intact; no history was discarded.'),{code:413});chunks.push(b)}try{return JSON.parse(Buffer.concat(chunks).toString()||'{}')}catch{throw Object.assign(new Error('Invalid JSON request.'),{code:400})}}
 function requireString(x,max=200){if(typeof x!=='string'||!x.trim()||x.length>max)throw new Error('Invalid input.');return x.trim()}
@@ -154,7 +154,7 @@ async function api(req,res,url){
   if(hosted&&tenants.size>=1000){json(res,{error:'Mokel is temporarily at capacity. Try again shortly.'},503);return;}
   tenant=createTenant();res.setHeader('Set-Cookie','mokel_session='+tenant.id+'; HttpOnly; SameSite=Strict; Path=/'+(process.env.RENDER||process.env.NODE_ENV==='production'?'; Secure':''));
  }
- if(!tenant){json(res,{error:'Reload the page to reconnect.'},401);return;}
+ if(!tenant){json(res,{error:'Your Mokel session expired.',sessionError:'expired'},401);return;}
  return requestContext.run(tenant,()=>apiScoped(req,res,url));
 }
 async function apiScoped(req,res,url){
@@ -162,7 +162,7 @@ async function apiScoped(req,res,url){
  if(url.pathname==='/api/bootstrap'&&req.method==='GET'){
   json(res,{csrf:tenant.csrf,providers:[...PROVIDERS,...settings.customProviders].map(publicProvider),quickProviders:quickProviders(),preferences:settings.preferences,defaultProvider:settings.defaultProvider||null,savedAgents:savedAgents.list(),agent:{...agentBridge.status(),sites:AGENT_SITES},pc:{connected:!!settings.pc,workspace:settings.pc?.workspace||'',address:process.env.RENDER?'':'http://127.0.0.1:7821'},hostedPcRelay:hosted,history:'session-only'});return;
  }
- if(!['GET','HEAD'].includes(req.method)&&req.headers['x-csrf-token']!==tenant.csrf){json(res,{error:'Please reload the page before trying again.'},403);return}
+ if(!['GET','HEAD'].includes(req.method)&&req.headers['x-csrf-token']!==tenant.csrf){json(res,{error:'Your Mokel session verification changed.',sessionError:'verification'},403);return}
  if(url.pathname==='/api/pc/relay/pull'&&req.method==='POST'){json(res,{jobs:await tenant.companionRelay.pull()});return;}
  if(url.pathname==='/api/pc/relay/result'&&req.method==='POST'){const data=await body(req,4*1024*1024);tenant.companionRelay.finish(requireString(data.id,80),data.result,data.error);json(res,{ok:true});return;}
  if(url.pathname==='/api/workspace-backup'&&req.method==='POST'){
@@ -290,7 +290,7 @@ async function apiScoped(req,res,url){
  if(url.pathname==='/api/agent'&&req.method==='GET'){json(res,agentBridge.status(requireString(url.searchParams.get('thread'),80)));return;}
  if(url.pathname==='/api/agent/presence'&&req.method==='POST'){json(res,agentBridge.presence(await body(req,12000)));return;}
  if(url.pathname==='/api/agent/pair'&&req.method==='POST'){json(res,agentBridge.pair(await body(req,10000)));return;}
- if(url.pathname==='/api/agent'&&req.method==='DELETE'){const data=await body(req,1000),thread=requireString(data.thread,80);agentBridge.disconnect(thread);json(res,agentBridge.status(thread));return;}
+ if(url.pathname==='/api/agent'&&req.method==='DELETE'){const data=await body(req,1000),thread=requireString(data.thread,80);agentBridge.disconnect(thread,{notifyWebsite:true});json(res,agentBridge.status(thread));return;}
  if(['/api/agent/chat','/api/agent/continue'].includes(url.pathname)&&req.method==='POST'){
   const data=await body(req),thread=requireString(data.thread,80),connectionId=requireString(data.connectionId,80);
   const pc=data.usePC===true;
@@ -565,7 +565,8 @@ const server=http.createServer(async(req,res)=>{
     const device=savedAgents.authorize(String(req.headers.authorization||'').replace(/^Bearer /,''),origin);
     if(route.endsWith('/pull'))bridgeJson(savedAgents.pull(device.id));else{savedAgents.finish(input,device.id);bridgeJson({ok:true});}return;
    }
-   if(route==='/api/agent/bridge/heartbeat'&&agentBridge.disconnected(String(req.headers.authorization||'').replace(/^Bearer /,''),origin)){bridgeJson({disconnected:true});return;}
+   const bridgeToken=String(req.headers.authorization||'').replace(/^Bearer /,'');
+   if(['/api/agent/bridge/heartbeat','/api/agent/bridge/native-wait'].includes(route)&&agentBridge.disconnected(bridgeToken,origin)){bridgeJson({disconnected:true,notifyWebsite:agentBridge.shouldNotifyDisconnect(bridgeToken,origin)});return;}
    const {bridge,thread}=agentBridge.authorize(String(req.headers.authorization||'').replace(/^Bearer /,''),origin);
    if(route==='/api/agent/bridge/native-wait'){await new Promise(resolve=>setTimeout(resolve,1000));bridgeJson({ok:true});return;}
    if(route.startsWith('/api/agent/bridge/live/')){
@@ -600,6 +601,7 @@ const server=http.createServer(async(req,res)=>{
   if(!target.startsWith(publicRoot+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.writeHead(404).end('Not found');return}
   // Mokel keeps chat state in memory and only restores an explicit workspace
   // export. Do not let the browser retain stale app assets or app documents.
+  if(pathname==='/download/mokel-android-debug.apk')res.setHeader('Content-Disposition','attachment; filename="Mokel-R1-Android.apk"');
   res.writeHead(200,{'Content-Type':mime[path.extname(target)]||'application/octet-stream','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0'});
   if(req.method==='HEAD')res.end();else fs.createReadStream(target).pipe(res);
  }catch(e){if(!res.headersSent)json(res,{error:e.message||'Something went wrong. Try again.',providerStatus:e.status},e.code||400);else{if(!res.writableEnded&&!res.destroyed)res.write(JSON.stringify({type:'error',error:e.message||'The reply was interrupted.'})+'\n');res.end()}}

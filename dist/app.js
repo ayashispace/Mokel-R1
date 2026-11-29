@@ -31,13 +31,32 @@ function chat(){return state.chats.find(c=>c.id===state.active)}
 function notify(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4000)}
 function notice(text){$('#notice').innerHTML='<span>'+esc(text)+'</span><button type="button" data-action="notice-close" aria-label="Dismiss notice">'+icon('x')+'</button>';$('#notice').hidden=false;icons()}
 function formFeedback(node,text,failed=false){if(!node)return;node.classList.remove('form-error');if(failed)node.classList.add('form-error');node.setAttribute('role',failed?'alert':'status');node.textContent=text;}
-async function api(url,method='GET',data,options={}){let response;try{response=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf},body:data===undefined?undefined:JSON.stringify(data),signal:options.signal})}catch(error){if(error.name==='AbortError')throw error;throw new Error('Mokel R1 is unavailable. Check your connection and reload this page.')}const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error||'The request failed.'),{status:result.providerStatus,code:result.generatorCode,catalog:result.catalog});return result}
+let sessionRecovery;
+async function recoverSession(){
+ sessionRecovery??=(async()=>{const boot=await api('/api/bootstrap');applyBootstrap(boot);})().finally(()=>{sessionRecovery=null;});
+ return sessionRecovery;
+}
+async function api(url,method='GET',data,options={}){
+ let response;
+ try{response=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf},body:data===undefined?undefined:JSON.stringify(data),signal:options.signal});}
+ catch(error){if(error.name==='AbortError')throw error;throw new Error('Mokel R1 is temporarily unreachable. Check your connection and try again.');}
+ const result=await response.json();
+ if(!response.ok){
+  if(result.sessionError&&!options.recovered&&url!=='/api/bootstrap'){
+   await recoverSession();
+   if(method==='GET'||url==='/api/agent/presence')return api(url,method,data,{...options,recovered:true});
+   throw Error('Your Mokel session was restored. Try this action again.');
+  }
+  throw Object.assign(new Error(result.error||'The request failed.'),{status:result.providerStatus,code:result.generatorCode,catalog:result.catalog,sessionError:result.sessionError});
+ }
+ return result;
+}
 
 async function chatRequest(url,data,c,model){
  let preview=null,lastPaint=0;
  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf},body:JSON.stringify({...data,stream:true})});
  if(!response.headers.get('content-type')?.includes('application/x-ndjson')){
-  const result=await response.json();if(!response.ok)throw Object.assign(Error(result.error||'The request failed.'),{status:result.providerStatus,code:result.generatorCode,catalog:result.catalog});return result;
+  const result=await response.json();if(!response.ok){if(result.sessionError){await recoverSession();throw Error('Your Mokel session was restored. Try sending your message again.');}throw Object.assign(Error(result.error||'The request failed.'),{status:result.providerStatus,code:result.generatorCode,catalog:result.catalog});}return result;
  }
  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='',final;
  const event=line=>{
@@ -170,7 +189,7 @@ function closeModal(){if(state.modal==='voice')voice.cancel();leaveDialog(modal)
 modal.addEventListener('cancel',event=>{event.preventDefault();closeModal()});
 modal.addEventListener('close',()=>{clearImageDownload();clearInterval(agentPoll);applyZoom(state.preferences.zoom);state.modal=null;providerDrafts.clear();lastFocus?.focus()});
 modal.addEventListener('click',e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal()}});
-function about(){openModal('about','<h2>Your space, with a little intelligence.</h2><p>Mokel R1 is your private multi-chat workspace. Connect one or more AI providers, choose a model, and start a conversation.</p><ul class="info-list"><li><strong>A fresh conversation, every visit</strong><p>Your conversations stay in memory in this tab. Reloading or closing it clears all chats and attachments. Use Save / Load chats beside Settings to keep a local copy. Nothing is saved automatically.</p></li><li><strong>A little context goes a long way</strong><p>Attach text, PDF or DOCX files for up to 40,000 characters of context per file; PDFs up to 50 pages. PNG, JPEG and WebP images are resized to 1600 pixels and metadata is removed. Image context is sent to a vision model without silently dropping older attachments. Maximum 12 MB per file, 10 attachments per message.</p></li><li><strong>Speak, edit, then send</strong><p>Tap the mic, speak, and stop to place your words in the text box. Browser speech support varies and audio may be processed by your browser provider.</p></li><li><strong>Your PC, when you want it</strong><p>Run the companion, connect it, then enable PC access in a chat. Proposed actions wait for your approval. File actions stay in your chosen workspace. PowerShell commands require exact-command approval and run with your Windows account permissions.</p></li><li><strong>Your key stays server-side</strong><p>Your provider credentials are encrypted on this computer. Workspace ZIP exports protect them with your backup password. Conversation context goes only to the AI you select when you send a message.</p></li></ul><button class="button full" data-action="modal-close">Got it</button>')}
+function about(){openModal('about','<h2>Your space, with a little intelligence.</h2><p>Mokel R1 is your private multi-chat workspace. Connect one or more AI providers, choose a model, and start a conversation.</p><ul class="info-list"><li><strong>A fresh conversation, every visit</strong><p>Your conversations stay in memory in this tab. Reloading can restore active website connections in this tab. Other chat contents and attachments are cleared. Use Save / Load chats beside Settings to keep a local copy. Only the active website connection reference is kept for reloads.</p></li><li><strong>A little context goes a long way</strong><p>Attach text, PDF or DOCX files for up to 40,000 characters of context per file; PDFs up to 50 pages. PNG, JPEG and WebP images are resized to 1600 pixels and metadata is removed. Image context is sent to a vision model without silently dropping older attachments. Maximum 12 MB per file, 10 attachments per message.</p></li><li><strong>Speak, edit, then send</strong><p>Tap the mic, speak, and stop to place your words in the text box. Browser speech support varies and audio may be processed by your browser provider.</p></li><li><strong>Your PC, when you want it</strong><p>Run the companion, connect it, then enable PC access in a chat. Proposed actions wait for your approval. File actions stay in your chosen workspace. PowerShell commands require exact-command approval and run with your Windows account permissions.</p></li><li><strong>Your key stays server-side</strong><p>Your provider credentials are encrypted on this computer. Workspace ZIP exports protect them with your backup password. Conversation context goes only to the AI you select when you send a message.</p></li></ul><button class="button full" data-action="modal-close">Got it</button>')}
 let chatImportDraft=null;
 function chatFilesDialog(){
  openModal('chat-files','<h2>Save or load your workspace</h2><p>A workspace ZIP includes all chats in this tab, saved website connections, provider keys and preferences. GitHub repositories and branches are remembered. Sign in to GitHub again on a new device.</p><p>Use a backup password to protect your keys. You will need it to open the ZIP. Loading replaces provider settings and saved connections and adds the archived chats.</p><label class="field-label" for="backup-password">Backup password</label><input class="text-field" id="backup-password" type="password" autocomplete="off" maxlength="256"><div class="chat-file-options"><button class="button primary full" data-action="save-chat-file">Save workspace ZIP</button><button class="button full" data-action="choose-chat-file">Load workspace ZIP or older chat file</button></div><div id="chat-file-feedback" class="form-feedback" role="status"></div>');
@@ -339,7 +358,7 @@ function providersDialog(id=state.provider,view=providerView){
 
 function applyZoom(value){const scale=value/100*.9;document.documentElement.style.zoom=String(scale);document.documentElement.style.setProperty('--page-zoom',scale)}
 function settingsDialog(){applyZoom(state.preferences.zoom);openModal('settings','<h2>Make it yours.</h2><p>Settings for your whole workspace.</p><div class="settings-options"><button data-action="globals">'+icon('globe')+'<span><strong>Globals</strong><small>Default prompt, PC connection and workspace</small></span>'+icon('chevron-right')+'</button><button data-action="zoom">'+icon('zoom-in')+'<span><strong>Page zoom</strong><small>Adjust the size of the whole page · '+state.preferences.zoom+'%</small></span>'+icon('chevron-right')+'</button><button data-action="modes">'+icon('workflow')+'<span><strong>Switch mode</strong><small>Agent, API or Generator · '+modeName()+'</small></span>'+icon('chevron-right')+'</button><button data-action="recording-settings">'+icon('mic')+'<span><strong>Recording settings</strong><small>Voice typing language and behavior</small></span>'+icon('chevron-right')+'</button><button data-action="other-settings">'+icon('sliders-horizontal')+'<span><strong>Others</strong><small>Tab switching and other preferences</small></span>'+icon('chevron-right')+'</button><button data-action="get-app">'+icon('download')+'<span><strong>Get App</strong><small>Choose the mobile or desktop app</small></span>'+icon('chevron-right')+'</button></div>')}
-function appStoreDialog(){openModal('get-app','<button class="provider-back" data-action="settings">'+icon('arrow-left')+' Settings</button><h2>Get Mokel R1.</h2><p>Choose the app you want. Each option opens its payment page in a new tab.</p><div class="settings-options app-download-options"><button data-action="get-mobile-app">'+icon('smartphone')+'<span><strong>Get Mobile App</strong><small>For Android and iPhone</small></span>'+icon('arrow-right')+'</button><button data-action="get-desktop-app">'+icon('monitor-down')+'<span><strong>Get Desktop App</strong><small>For Windows, macOS and Linux</small></span>'+icon('arrow-right')+'</button></div>')}
+function appStoreDialog(){openModal('get-app','<button class="provider-back" data-action="settings">'+icon('arrow-left')+' Settings</button><h2>Get Mokel R1.</h2><p>The Android test build is available to download. Desktop opens in a new tab.</p><div class="settings-options app-download-options"><button data-action="get-mobile-app">'+icon('smartphone')+'<span><strong>Get Mobile App</strong><small>Android test build</small></span>'+icon('arrow-right')+'</button><button data-action="get-desktop-app">'+icon('monitor-down')+'<span><strong>Get Desktop App</strong><small>For Windows, macOS and Linux</small></span>'+icon('arrow-right')+'</button></div>')}
 function otherSettingsDialog(){openModal('other-settings','<button class="provider-back" data-action="settings">'+icon('arrow-left')+' Settings</button><h2>Others</h2><div class="settings-options"><label class="setting-toggle">'+icon('arrow-left-right')+'<span><strong>Automatically switch tabs</strong><small>Choose whether Agent Mode changes your active tab.</small></span><input type="checkbox" id="automatic-tab-switching" '+(state.preferences.switchTabs!==false?'checked':'')+'></label></div><p>Switch between Mokel and the connected website when requests and results are exchanged. Turn this off to keep working in your current tab while they communicate in the background. Requests that need approval still wait for your decision.</p><div id="other-settings-feedback" class="form-feedback" role="status"></div>');}
 function globalsDialog(){openModal('globals','<button class="provider-back" data-action="settings">'+icon('arrow-left')+' Settings</button><h2>Globals.</h2><p>Defaults for your chats. Your global prompt is applied alongside each chat’s own instructions.</p><div class="settings-options"><button data-action="global-model">'+icon('cpu')+'<span><strong>Default model</strong><small>'+esc(state.preferences.defaultModel?state.preferences.defaultModel.provider+' · '+state.preferences.defaultModel.id:'Choose a default for new API chats')+'</small></span>'+icon('chevron-right')+'</button><button data-action="global-prompt">'+icon('file-text')+'<span><strong>Global system prompt</strong><small>'+(state.preferences.systemPrompt?'Instructions saved':'No default instructions')+'</small></span>'+icon('chevron-right')+'</button><button data-action="global-pc">'+icon('folder')+'<span><strong>Default PC &amp; workspace</strong><small>'+esc(state.globalPC.connected?state.globalPC.workspace||'Companion connected':'New chats start disconnected')+'</small></span>'+icon('chevron-right')+'</button></div><p class="small-note">Connecting a PC inside a chat affects only that chat. Globals provides defaults for new chats; existing chats keep their PC connection, workspace and model. Global settings are saved on this computer; chat-specific settings are saved only in exported chat files.</p>');}
 function systemPromptDialog(scope='chat'){
@@ -767,7 +786,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  else if(a==='recording-settings')voice.openSettings();
  else if(a==='manual-model')manualModelDialog();
  else if(a==='get-app')appStoreDialog();
- else if(a==='get-mobile-app'||a==='get-desktop-app')window.open('/purchase.html?from=mokel&platform='+(a==='get-mobile-app'?'mobile':'desktop'),'_blank','noopener');
+ else if(a==='get-mobile-app'){
+  const link=document.createElement('a');link.href='/download/mokel-android-debug.apk';link.download='Mokel-R1-Android.apk';link.click();
+ }
+ else if(a==='get-desktop-app')window.open('/purchase.html?from=mokel&platform=desktop','_blank','noopener');
 
 
  else if(a==='chat-files'){chatImportDraft=null;chatFilesDialog();}
@@ -941,7 +963,36 @@ $('#message-input').addEventListener('keydown',event=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSidebar()});
 window.addEventListener('DOMContentLoaded',icons);
-async function init(){icons();try{const boot=await api('/api/bootstrap');state.csrf=boot.csrf;if(boot.hostedPcRelay)void runCompanionRelay();state.providers=boot.providers.filter(mobileProviderAllowed);state.defaultProvider=boot.defaultProvider;state.savedAgents=boot.savedAgents||[];state.pc=boot.pc.connected;state.globalPC=boot.pc;state.quickProviders=boot.quickProviders||[];state.preferences={...state.preferences,...boot.preferences};state.agent={...state.agent,...boot.agent};for(const c of state.chats)c.agent.sites=boot.agent.sites;if(chat())state.agent=chat().agent;applyZoom(state.preferences.zoom);render();void updateAgentPresence();await fetchModels();if(state.defaultProvider){const selected=state.catalog.find(m=>m.provider===state.defaultProvider&&canUse(m));state.selected=selected||null;renderHeader();if(!selected)notice('Your default provider has no available chat model. Refresh its connection or choose another provider.');}}catch(e){notice(e.message)}}
+const agentResumeKey='mokel-active-websites-v1';
+function rememberActiveWebsites(){
+ const chats=state.chats.filter(c=>c.mode==='agent'&&c.agent?.connection?.id).slice(0,100).map(c=>({id:c.id,title:c.title,connectionId:c.agent.connection.id}));
+ try{if(chats.length)sessionStorage.setItem(agentResumeKey,JSON.stringify({active:state.active,chats}));else sessionStorage.removeItem(agentResumeKey);}catch{}
+}
+async function restoreActiveWebsites(){
+ let saved;
+ try{saved=JSON.parse(sessionStorage.getItem(agentResumeKey)||'null');}catch{return;}
+ if(!Array.isArray(saved?.chats))return;
+ const chats=saved.chats.filter(c=>typeof c?.id==='string'&&/^[a-f0-9-]{36}$/.test(c.id)&&typeof c.connectionId==='string').slice(0,100);
+ if(!chats.length)return;
+ const {agents}=await api('/api/agent/presence','POST',{clientId:appClientId,threads:chats.map(c=>c.id),active:true});
+ for(const c of chats){
+  const agent=agents.find(a=>a.thread===c.id&&a.connection?.id===c.connectionId);
+  if(!agent||state.chats.some(chat=>chat.id===c.id))continue;
+  const connection=agent.connection;
+  const restored={id:c.id,title:String(c.title||connection.name).slice(0,80),mode:'agent',messages:[],files:[],draft:'',pending:false,agent:emptyAgent(),agentSetup:{browser:'',step:4,draft:null},systemPrompt:'',pc:{connected:false},usePC:false};
+  if(connection.presentation==='embedded')restored.embed={url:embeddedURL(connection.url),confirmed:true};
+  setAgent(restored,agent);state.chats.push(restored);
+  restored.ready=api('/api/pc/status?thread='+encodeURIComponent(c.id)).then(pc=>{restored.pc=pc;restored.usePC=pc.connected;if(state.active===c.id)renderHeader();}).catch(()=>{});
+ }
+ if(!state.active&&state.chats.length)selectChat(state.chats.find(c=>c.id===saved.active)?.id||state.chats[0].id);
+ rememberActiveWebsites();
+}
+function applyBootstrap(boot){
+ state.csrf=boot.csrf;state.providers=boot.providers.filter(mobileProviderAllowed);state.defaultProvider=boot.defaultProvider;state.savedAgents=boot.savedAgents||[];state.pc=boot.pc.connected;state.globalPC=boot.pc;state.quickProviders=boot.quickProviders||[];state.preferences={...state.preferences,...boot.preferences};state.agent={...state.agent,...boot.agent};
+ for(const c of state.chats)c.agent.sites=boot.agent.sites;
+ if(chat())state.agent=chat().agent;
+}
+async function init(){icons();try{const boot=await api('/api/bootstrap');applyBootstrap(boot);if(boot.hostedPcRelay)void runCompanionRelay();applyZoom(state.preferences.zoom);await restoreActiveWebsites().catch(()=>{});render();void updateAgentPresence();await fetchModels();if(state.defaultProvider){const selected=state.catalog.find(m=>m.provider===state.defaultProvider&&canUse(m));state.selected=selected||null;renderHeader();if(!selected)notice('Your default provider has no available chat model. Refresh its connection or choose another provider.');}}catch(e){notice(e.message)}}
 if(document.modelContext?.registerTool){try{document.modelContext.registerTool({name:'list_session_chats',description:'List conversations in the current visit. Does not include message contents or credentials.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,untrustedContentHint:true},execute:()=>({chats:state.chats.map(c=>({id:c.id,title:c.title})),persistence:'none'})});document.modelContext.registerTool({name:'stage_message_draft',description:'Place text in the message composer without sending it.',inputSchema:{type:'object',properties:{text:{type:'string',maxLength:60000}},required:['text'],additionalProperties:false},annotations:{readOnlyHint:false},execute:input=>{if(typeof input?.text!=='string'||input.text.length>60000)throw new Error('A text draft of at most 60,000 characters is required.');$('#message-input').value=input.text;resizeInput();return{staged:true,sent:false}}})}catch{}}
 init();
 
@@ -952,13 +1003,15 @@ async function updateAgentPresence(){
   const threads=state.chats.filter(c=>c.mode==='agent').map(c=>c.id);
   const result=await api('/api/agent/presence','POST',{clientId:appClientId,threads,active:true});
   for(const agent of result.agents){const c=state.chats.find(c=>c.id===agent.thread);if(c)setAgent(c,agent);}
-  renderHeader();renderNav();
+  rememberActiveWebsites();renderHeader();renderNav();
  }catch{}finally{presenceBusy=false;}
 }
 setInterval(updateAgentPresence,10000);
 window.addEventListener('pageshow',()=>void updateAgentPresence());
+window.addEventListener('online',()=>void updateAgentPresence());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void updateAgentPresence();});
 window.addEventListener('pagehide',()=>{
- voice.cancel();
+ rememberActiveWebsites();voice.cancel();
  fetch('/api/agent/presence',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf},body:JSON.stringify({clientId:appClientId,threads:state.chats.filter(c=>c.mode==='agent').map(c=>c.id),active:false}),keepalive:true}).catch(()=>{});
 });
 

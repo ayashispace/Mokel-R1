@@ -4,7 +4,7 @@ let config,token,active=true,heartbeat,connectionTarget,currentJob=null,progress
 const status=text=>document.querySelector('#status').textContent=text;
 async function call(route,data={}){
  const response=await fetch(config.server+'/api/agent/bridge/'+route,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data),signal:AbortSignal.timeout(route==='pull'?30000:15000)});
- const result=await response.json();if(!response.ok)throw Error(result.error||'Mokel R1 could not complete this request.');if(typeof result.switchTabs==='boolean')automaticTabSwitching=result.switchTabs;return result;
+ const result=await response.json();if(!response.ok)throw Object.assign(Error(result.error||'Mokel R1 could not complete this request.'),{httpStatus:response.status,route});if(typeof result.switchTabs==='boolean')automaticTabSwitching=result.switchTabs;return result;
 }
 function urlKey(value){return globalThis.mokelConversationUrl.key(value);}
 async function focusTab(tabId,bringToFront=true){if(!automaticTabSwitching)return;const tab=await ext.tabs.update(tabId,{active:true});if(bringToFront&&Number.isInteger(tab.windowId))await ext.windows.update(tab.windowId,{focused:true});}
@@ -13,7 +13,7 @@ async function focusMokel(thread,bringToFront=true){
  const origin=new URL(config.server).origin;
  const tabs=await ext.tabs.query({url:origin+'/*'});
  const tab=tabs.find(t=>t.id===config.appTabId)||tabs.find(t=>t.active)||tabs[0];
- if(!tab)throw Error('Open Mokel R1 to review the pending PC request.');
+ if(!tab)return;
  await ext.scripting.executeScript({target:{tabId:tab.id},func:thread=>window.dispatchEvent(new CustomEvent('mokel-pc-review',{detail:thread})),args:[thread]});
  await focusTab(tab.id,bringToFront);
 }
@@ -39,11 +39,11 @@ async function notifyWebsiteDisconnected(){
   }
  }catch{}
 }
-async function disconnect(close=true,error){
+async function disconnect(close=true,error,{notify=true}={}){
  active=false;clearInterval(heartbeat);clearInterval(nativeTimer);clearInterval(nativePulse);
  await liveController?.stop();liveController=null;
  if(token)await call('disconnect',error?{error}:{}).catch(()=>{});
- await notifyWebsiteDisconnected();
+ if(notify)await notifyWebsiteDisconnected();
  token=null;status('Disconnected. Create a new pairing code in Mokel R1 to connect again.');
  document.querySelector('#disconnect').disabled=true;
  if(close)window.close();
@@ -130,12 +130,26 @@ async function main(){
   nativeTimer=setInterval(nativeWake=async()=>{if(!active||scanning)return;scanning=true;
    try{
     if(nativeReceipt){await acknowledgeNative();return;}
-    const locations=await ext.scripting.executeScript({target,func:()=>({url:location.href,installed:!!globalThis.__mokelNativePC&&!!globalThis.__mokelBridgeInstalled})});
-    if(locations.length!==1)throw Error('The connected frame changed. Reconnect in Mokel R1.');
+    const inspect=()=>({url:location.href,installed:!!globalThis.__mokelNativePC&&!!globalThis.__mokelBridgeInstalled});
+    let locations;
+    try{locations=await ext.scripting.executeScript({target,func:inspect});}catch(error){
+     // Refresh can discard a frame or briefly remove access to the tab.
+     if(connectionTarget.presentation!=='embedded')throw error;
+    }
+    if(locations?.length!==1&&connectionTarget.presentation==='embedded'){
+     const tab=await ext.tabs.get(config.tabId);
+     if(new URL(tab.url||'about:blank').origin!==new URL(config.server).origin)return;
+     const frames=await ext.scripting.executeScript({target:{tabId:config.tabId,allFrames:true},func:inspect});
+     const same=frames.filter(frame=>frame.frameId!==0&&frame.result?.url===connectionTarget.url);
+     if(same.length!==1)return;
+     config.frameId=same[0].frameId;target.frameIds=[config.frameId];locations=same;
+    }
+    if(locations?.length!==1)return;
     if(locations[0].result.url!==connectionTarget.url){const result=await call('native-location',{url:locations[0].result.url});connectionTarget.url=result.url;}
     if(!locations[0].result.installed)await ext.scripting.executeScript({target,files:['conversation-url.js','detect.js','markdown.js','images.js','content.js','native-pc.js']});
     const result=await call('heartbeat');
-    if(result.disconnected){await disconnect();return;}
+    status('Website linked. Type on the website; review PC proposals in Mokel R1.');
+    if(result.disconnected){await disconnect(true,undefined,{notify:result.notifyWebsite===true});return;}
     if(result.open){const tab=await ext.tabs.update(config.tabId,{active:true});if(tab.windowId)await ext.windows.update(tab.windowId,{focused:true});}
     if(result.delivery||result.pc?.delivery){
      const delivery=result.delivery||result.pc.delivery;
@@ -163,14 +177,24 @@ async function main(){
     if(lastActivity!==!!scan?.running||scan?.firstUserMessage&&lastTitle!==scan.firstUserMessage){await call('native-activity',{running:!!scan?.running,...(scan?.firstUserMessage?{firstUserMessage:scan.firstUserMessage}:{})});lastActivity=!!scan?.running;lastTitle=scan?.firstUserMessage||lastTitle;}
     for(const invalid of scan?.invalid||[]){const accepted=await call('native-invalid',invalid);if(accepted.ok){if(accepted.reviewRequired)await focusMokel(accepted.thread,true);await ext.tabs.sendMessage(config.tabId,{type:'MOKEL_PC_INVALID_ACK',session:invalid.mokelSession,text:invalid.text},{frameId:config.frameId||0});}}
     for(const proposal of scan?.proposals||[]){const accepted=await call('native-pc',proposal);if(accepted.ok||accepted.duplicate){await focusMokel(accepted.thread,accepted.reviewRequired!==false);await ext.tabs.sendMessage(config.tabId,{type:'MOKEL_PC_ACK',session:proposal.mokelSession,requestId:proposal.requestId},{frameId:config.frameId||0});}}
-   }catch(error){document.querySelector('#error').textContent=error.message;if(/changed|receiving end|frame|Reconnect/i.test(error.message))await disconnect(true,error.message);}
+   }catch(error){
+    document.querySelector('#error').textContent=error.message;
+    if(error.httpStatus===401||error.route==='native-location'&&error.httpStatus===400)await disconnect(true,error.message,{notify:false});
+   }
    finally{scanning=false;}
   },1000);
   // Network responses continue waking a minimized bridge when Chrome throttles
   // its window timers. One authenticated held request at a time; no busy loop.
   if(paired.nativeWait){
    clearInterval(nativeTimer);nativeTimer=null;
-   void (async()=>{while(active){try{await call('native-wait');if(!active)break;void nativeWake();await nativePulseWake();}catch{if(!active)break;nativeTimer=setInterval(()=>{void nativeWake();void nativePulseWake();},1000);break;}}})();
+   void (async()=>{while(active){
+    try{const result=await call('native-wait');if(!active)break;if(result.disconnected){await disconnect(true,undefined,{notify:result.notifyWebsite===true});break;}void nativeWake();await nativePulseWake();}
+    catch(error){
+     if(!active)break;
+     if(error.httpStatus===401){await disconnect(true,error.message,{notify:false});break;}
+     status('Waiting to reconnect to Mokel R1…');await new Promise(resolve=>setTimeout(resolve,2000));
+    }
+   }})();
   }
  }
  if(config.reconnectId)await reconnectResult();
