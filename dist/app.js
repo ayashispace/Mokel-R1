@@ -85,7 +85,7 @@ const mobileProviderAllowed=p=>!isMobileBrowser(navigator)||p.id!=='ollama';
 const canUse=m=>!!m?.supported&&!m.blockedReason&&(!isMobileBrowser(navigator)||m.provider!=='ollama');
 function providerName(id){return state.providers.find(p=>p.id===id)?.name||id}
 function currentMode(){return chat()?.mode||state.preferences.mode||'api'}
-function modeName(){return currentMode()==='generator'?'Generator Mode':currentMode()==='agent'?'Agent Mode':'API Mode'}
+function modeName(){return currentMode()==='generator'?'Prompt generator':currentMode()==='agent'?'Agent Mode':'API Mode'}
 function isLive(c=chat()){return c?.mode==='agent'&&c.agent?.connected&&c.agent.connection?.presentation==='external';}
 function isEmbedded(c=chat()){return c?.mode==='agent'&&!!c.embed;}
 const embeddedView=createEmbeddedView({root:$('#embedded-website'),onConfirm:async thread=>{const c=state.chats.find(c=>c.id===thread);if(!c?.embed)return;c.embed.confirmed=true;if(c.agent.connected&&c.agent.connection?.presentation!=='embedded'){try{setAgent(c,await api('/api/agent','DELETE',{thread}));}catch(error){notice(error.message);}}if(state.active===thread)renderHeader();},onFallback:thread=>void fallbackEmbedded(thread),onSave:thread=>{if(chat()?.id===thread)saveAgentDialog();},onDisconnect:async thread=>{const c=state.chats.find(c=>c.id===thread);if(!c)return;c.embed=null;embeddedView.remove(thread);if(c.agent.connected)try{setAgent(c,await api('/api/agent','DELETE',{thread}));}catch(error){notice(error.message);}if(state.active===thread)renderHeader();},onTools:thread=>{const c=state.chats.find(c=>c.id===thread);if(!c)return;c.embed=null;embeddedView.remove(thread);renderHeader();void agentDialog(true,true,true);}});
@@ -381,7 +381,7 @@ function modeDialog(){
  openModal('modes','<button class="provider-back" data-action="settings">'+icon('arrow-left')+' Settings</button><h2>Choose how you connect.</h2><p>Choose Agent Mode, API Mode, or explore other modes.</p><div class="mode-options"><button class="mode-choice" data-action="choose-mode" data-id="agent" aria-pressed="'+(currentMode()==='agent')+'">'+icon('bot')+'<span><strong>Agent Mode</strong><small>Send messages through a connected, signed-in website tab.</small></span>'+icon('chevron-right')+'</button><button class="mode-choice" data-action="choose-mode" data-id="api" aria-pressed="'+(currentMode()==='api')+'">'+icon('key-round')+'<span><strong>API Mode</strong><small>Use your provider keys or a local model server, including Ollama.</small></span>'+icon('chevron-right')+'</button><button class="mode-choice" data-action="other-modes" aria-haspopup="dialog">'+icon('ellipsis')+'<span><strong>Others</strong><small>Explore additional modes.</small></span>'+icon('chevron-right')+'</button></div><p class="small-note">Your choice applies to this chat and becomes the default for new chats. Each reply shows where it came from.</p><div id="mode-error" class="form-error" role="alert"></div>');
 }
 function otherModesDialog(){
- openModal('other-modes','<button class="provider-back" data-action="modes">'+icon('arrow-left')+' Switch mode</button><h2>Others</h2><div class="mode-options"><button class="mode-choice" data-action="choose-mode" data-id="generator" aria-pressed="'+(currentMode()==='generator')+'">'+icon('sparkles')+'<span><strong>Generator Mode</strong><small>Turn ideas into detailed prompts, with questions and resumable long outputs.</small></span>'+icon('chevron-right')+'</button></div><div id="mode-error" class="form-error" role="alert"></div>');
+ openModal('other-modes','<button class="provider-back" data-action="modes">'+icon('arrow-left')+' Switch mode</button><h2>Others</h2><div class="mode-options"><button class="mode-choice" data-action="choose-mode" data-id="generator" aria-pressed="'+(currentMode()==='generator')+'">'+icon('sparkles')+'<span><strong>Prompt generator</strong><small>Turn ideas into detailed prompts, with questions and resumable long outputs.</small></span>'+icon('chevron-right')+'</button><a class="mode-choice" href="https://fayuqees.vercel.app/" target="_blank" rel="noopener noreferrer"><span><strong>Fayuqees</strong></span></a></div><div id="mode-error" class="form-error" role="alert"></div>');
 }
 async function chooseMode(mode){
  const old=chat();
@@ -392,7 +392,7 @@ async function chooseMode(mode){
   const existing=state.chats.find(x=>x.mode===mode);if(existing){selectChat(existing.id);c=existing;}else c=createChat(true);
  }else{c=ensureChat();c.mode=mode;}
  render(true);if(state.active!==c.id)return;
- await updateAgentPresence();if(mode==='agent')await agentDialog();else{closeModal();notify(mode==='generator'?'Generator Mode selected':'API Mode selected');}
+ await updateAgentPresence();if(mode==='agent')await agentDialog();else{closeModal();notify(mode==='generator'?'Prompt generator selected':'API Mode selected');}
 }
 // Setup choices and drafts stay in this tab only.
 let agentSetup={browser:'',step:1,draft:null};
@@ -650,7 +650,7 @@ function applyPC(context,result){
 }
 
 async function attachFiles(fileList){
- if(currentMode()==='generator'&&(fileList.some(f=>!['image/png','image/jpeg','image/webp'].includes(f.type))||fileList.length+state.files.length+(chat()?.attaching||0)>3||fileList.reduce((n,f)=>n+f.size,0)+state.files.reduce((n,f)=>n+f.size,0)>=5*1024*1024)){notice('Generator Mode accepts up to three PNG, JPEG or WebP images, totaling less than 5 MB.');return;}
+ if(currentMode()==='generator'&&(fileList.some(f=>!['image/png','image/jpeg','image/webp'].includes(f.type))||fileList.length+state.files.length+(chat()?.attaching||0)>3||fileList.reduce((n,f)=>n+f.size,0)+state.files.reduce((n,f)=>n+f.size,0)>=5*1024*1024)){notice('Prompt generator accepts up to three PNG, JPEG or WebP images, totaling less than 5 MB.');return;}
  if(!fileList.length)return;
  if(fileList.length+state.files.length+(chat()?.attaching||0)>10){notice('You can attach up to 10 files per message.');return}
  const owner=ensureChat();owner.files=state.files;owner.attaching=(owner.attaching||0)+fileList.length;resizeInput();let added=0;
