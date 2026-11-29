@@ -535,7 +535,9 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.url.startsWith('/api/agent/bridge/')){
   const origin=req.headers.origin;
-  if(typeof origin!=='string'||!(/^(chrome-extension|moz-extension):\/\/[a-zA-Z0-9-]+$/).test(origin)){json(res,{error:'A paired browser extension is required.'},403);return;}
+  const android=origin==='mokel-android://app';
+  if(!android&&(typeof origin!=='string'||!(/^(chrome-extension|moz-extension):\/\/[a-zA-Z0-9-]+$/).test(origin))){json(res,{error:'A paired browser extension is required.'},403);return;}
+  if(android&&(req.method!=='POST'||!['prepare','claim','native-location','heartbeat','native-delivered','native-pc','disconnect'].some(action=>req.url==='/api/agent/bridge/'+action))){json(res,{error:'Unsupported Android bridge request.'},403);return;}
   res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');
   if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','POST');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.writeHead(204).end();return;}
   if(req.method!=='POST'){json(res,{error:'Method not allowed.'},405);return;}
@@ -546,6 +548,7 @@ const server=http.createServer(async(req,res)=>{
    const owner=tenantForBridge(req,route,input);if(!owner){json(res,{error:'This browser connection is unknown or expired. Reconnect it from Mokel R1.'},401);return;}
    await requestContext.run(owner,async()=>{
    const bridgeJson=(data,status=200)=>json(res,{...data,switchTabs:settings.preferences.switchTabs!==false},status);
+   if(android&&['/api/agent/bridge/prepare','/api/agent/bridge/claim'].includes(route)&&agentBridge.prepare(input.code).target.presentation!=='external')throw Error('Android requires an external website pairing.');
    if(route==='/api/agent/bridge/prepare'){bridgeJson(agentBridge.prepare(input.code));return;}
    if(route==='/api/agent/bridge/setup-status'){bridgeJson(agentBridge.setupStatus(input));return;}
    if(route==='/api/agent/bridge/claim'){
