@@ -479,9 +479,11 @@ function startEmbedded(c,url,savedId=null){
 async function fallbackEmbedded(thread){const c=state.chats.find(c=>c.id===thread);if(!c?.embed||state.active!==thread)return;c.liveDraft=c.embed.url;await connectNative(c,false);}
 async function connectNative(c,embedded=false){c.liveDraft=c.embed?.url||c.agent.connection?.url||c.liveDraft;await liveAgentDialog(c,true);const form=$('#live-agent-form');if(form)await submitLiveAgent(form,true,embedded);}
 
+const hasAndroidBridge=()=>navigator.userAgent.includes(' MokelAndroid/1');
 async function agentDialog(create=false,quick=false,managed=false){
- if(isMobileBrowser(navigator)){openModal('mobile-notice',mobileNoticeMarkup());return;}
+ if(isMobileBrowser(navigator)&&!hasAndroidBridge()){openModal('mobile-notice',mobileNoticeMarkup());return;}
  const c=ensureChat();await readyChat(c);await refreshAgent(c);if(state.active!==c.id)return;
+ if(hasAndroidBridge()){await liveAgentDialog(c,create);return;}
  const [saved,browsers]=await Promise.all([api('/api/agent/saved'),api('/api/agent/browsers')]);state.savedAgents=saved.connections;state.agentBrowsers=browsers.browsers;
  if(state.active!==c.id)return;
  if(!create&&state.savedAgents.length){savedAgentDialog();return;}
@@ -496,6 +498,11 @@ async function agentDialog(create=false,quick=false,managed=false){
 async function liveAgentDialog(c,create=false){
  if(state.active!==c.id)return;
  const current=!create&&isLive(c),url=create?(c.liveDraft||''):c.agent.connection?.url||c.liveDraft||'';
+ if(hasAndroidBridge()){
+  const form='<form id="live-agent-form" data-thread="'+c.id+'"><label class="field-label" for="live-agent-url">AI website URL</label><input class="text-field" type="url" id="live-agent-url" value="'+esc(url||'https://')+'" placeholder="https://chatgpt.com/" required maxlength="2048"><div class="form-feedback" id="live-agent-feedback" role="status"></div><button class="button primary full" type="submit">Open AI website</button></form>';
+  const controls='<button class="button primary full" data-action="native-open">Open connected website</button><button class="button full" data-action="agent-disconnect">Disconnect</button>';
+  openModal('live-agent','<h2>Connect an AI website</h2><p>Open a supported AI site and tap Connect this chat. Review workspace requests in Mokel.</p>'+(c.agent.connected&&!create?controls:form),'agent-modal');return;
+ }
  openModal('live-agent','<button class="provider-back" data-action="modes">'+icon('arrow-left')+' Switch mode</button><h2>'+(current?'Your connected website.':'Bring the website into Mokel R1.')+'</h2><p>Keep the website’s actual interface inside your Mokel R1 workspace. Click, scroll and type directly.</p><div class="live-intro"><strong>'+ (current?esc(c.agent.connection.name)+' is connected':'No selectors. No copied replies.')+'</strong><p class="small-note">Mokel R1 tries embedding first. If blocked, open the original website and keep it linked for PC Use through Browser Bridge 0.1.0.</p></div>'+(current?'<p>'+esc(url)+'</p><button class="button primary full" data-action="modal-close">Back to connected website</button><button class="button full" data-action="agent-save">Save connection</button><button class="button full" data-action="agent-disconnect">Disconnect</button>':'<form id="live-agent-form" data-thread="'+c.id+'"><label class="field-label" for="live-agent-url">Website URL</label><input class="text-field" type="url" id="live-agent-url" value="'+esc(url||'https://')+'" placeholder="https://chatgpt.com/" required maxlength="2048"><div class="form-feedback" id="live-agent-feedback" role="status"></div><button class="button primary full" type="submit">Connect website</button></form>')+'<div class="live-setup-links"><a href="/download/mokel-bridge-chromium.zip" download>Download Browser Bridge 0.1.0</a></div><details class="bridge-install-guide"><summary>Available chat websites</summary><p class="small-note">Open the conversation you want to connect, then paste its URL above.</p><ul class="setup-instructions"><li>ChatGPT <code>chatgpt.com</code></li><li>Claude <code>claude.ai</code></li><li>DeepSeek <code>chat.deepseek.com</code></li><li>Gemini <code>gemini.google.com</code></li><li>Grok <code>grok.com</code></li><li>Microsoft Copilot <code>copilot.com</code></li><li>Perplexity <code>perplexity.ai</code></li><li>Meta AI <code>meta.ai</code></li><li>Le Chat <code>chat.mistral.ai</code></li></ul><p class="small-note">Sign-in or Browser Bridge may be required. You can also try another chat website using its conversation URL.</p></details><details class="bridge-install-guide"><summary>How to install the bridge</summary><p class="small-note">For Chrome or Edge on a computer:</p><ol class="setup-instructions"><li>Download Browser Bridge 0.1.0 using the link above.</li><li>Extract the ZIP into a permanent folder. Do not select the ZIP itself.</li><li>Open <code>chrome://extensions</code> in Chrome or <code>edge://extensions</code> in Edge.</li><li>Turn on Developer mode, click Load unpacked, and select the extracted folder containing <code>manifest.json</code>.</li><li>Check that Mokel R1 Browser Bridge shows version 0.1.0. If updating an existing installation, replace its files and click Reload.</li><li>Refresh Mokel R1 and your AI website. Paste the website URL here and click Connect website. Confirm the connection and allow access to that website when asked.</li></ol><p class="small-note">Keep Mokel R1 and the connected website open. If the website asks you to sign in, finish signing in there and retry. This desktop ZIP cannot be installed in standard Chrome on Android or Safari on iPhone. Mobile Agent Mode requires a separate compatible extension.</p></details><p class="small-note">Connect your PC below. Mokel R1 sends setup instructions and approved results to your AI automatically. Every PC action still needs approval.</p>','agent-modal');
 }
 async function submitLiveAgent(form,forceVideo=false,embedded=false){
@@ -503,11 +510,11 @@ async function submitLiveAgent(form,forceVideo=false,embedded=false){
  button.disabled=true;c.connectionPending=true;c.connectionError=false;renderHeader();c.liveDraft=$('#live-agent-url').value.trim();
  try{
   if(c.pending)throw Error('Wait for the current reply before changing this connection.');
-  if(!forceVideo){startEmbedded(c,c.liveDraft);renderHeader();embedded=!!c.embed;}
+  if(!forceVideo&&!hasAndroidBridge()){startEmbedded(c,c.liveDraft);renderHeader();embedded=!!c.embed;}
   const bridge=await bridgeRequest('ping',undefined,3000);
   if(!bridge.version||bridge.version.localeCompare('0.8.18',undefined,{numeric:true})<0)throw Error('Install or update Browser Bridge 0.1.0, reload it in chrome://extensions, then refresh Mokel R1.');
   c.mode='agent';setAgent(c,await api('/api/agent/pair','POST',{thread:c.id,site:'custom',url:c.liveDraft,presentation:embedded?'embedded':'external'}));
-  const code=c.agent.pairing.code;await bridgeRequest('connect',code);formFeedback(feedback,'Confirm Connect website in the browser tab that opened.');
+  const code=c.agent.pairing.code;await bridgeRequest('connect',code,hasAndroidBridge()?15000:5000);formFeedback(feedback,hasAndroidBridge()?'Tap Connect this chat in the AI website.':'Confirm Connect website in the browser tab that opened.');
   clearInterval(agentPoll);let checking=false;agentPoll=setInterval(async()=>{
    if(checking||state.modal!=='live-agent'||state.active!==c.id)return;checking=true;
    try{await refreshAgent(c);if(c.agent.error)throw Error(c.agent.error);if(c.agent.pairing?.error)throw Error(c.agent.pairing.error);
