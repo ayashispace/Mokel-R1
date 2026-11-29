@@ -154,6 +154,9 @@ async function api(req,res,url){
   if(hosted&&tenants.size>=1000){json(res,{error:'Mokel is temporarily at capacity. Try again shortly.'},503);return;}
   tenant=createTenant();res.setHeader('Set-Cookie','mokel_session='+tenant.id+'; HttpOnly; SameSite=Strict; Path=/'+(process.env.RENDER||process.env.NODE_ENV==='production'?'; Secure':''));
  }
+ if(hosted&&tenant&&bootstrap&&String(req.headers['user-agent']||'').includes(' MokelAndroid/1')){
+  res.setHeader('Set-Cookie','mokel_session='+tenant.id+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400'+(process.env.RENDER||process.env.NODE_ENV==='production'?'; Secure':''));
+ }
  if(!tenant){json(res,{error:'Your Mokel session expired.',sessionError:'expired'},401);return;}
  return requestContext.run(tenant,()=>apiScoped(req,res,url));
 }
