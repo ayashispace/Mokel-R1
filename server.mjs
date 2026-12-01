@@ -291,7 +291,14 @@ async function apiScoped(req,res,url){
   settings.defaultProvider=id;save();json(res,{defaultProvider:id});return;
  }
  if(url.pathname==='/api/agent'&&req.method==='GET'){json(res,agentBridge.status(requireString(url.searchParams.get('thread'),80)));return;}
- if(url.pathname==='/api/agent/presence'&&req.method==='POST'){json(res,agentBridge.presence(await body(req,12000)));return;}
+ if(url.pathname==='/api/agent/presence'&&req.method==='POST'){const presence=agentBridge.presence(await body(req,12000));
+  for(const agent of presence.agents){
+   const bridge=agentBridge.get(agent.thread)?.bridge,lease=nativePC.current(agent.thread);
+   const waiting=lease?nativePC.actions(agent.thread).filter(action=>action.nativeSession===lease.session&&action.status==='pending'&&!approvalPolicy.authorized(action)):[];
+   agent.approvalGroup=waiting.at(-1)?.group||null;
+   agent.finishedAt=bridge?.connection?.finishedAt||0;
+  }
+  json(res,presence);return;}
  if(url.pathname==='/api/agent/pair'&&req.method==='POST'){json(res,agentBridge.pair(await body(req,10000)));return;}
  if(url.pathname==='/api/agent'&&req.method==='DELETE'){const data=await body(req,1000),thread=requireString(data.thread,80);agentBridge.disconnect(thread,{notifyWebsite:true});json(res,agentBridge.status(thread));return;}
  if(['/api/agent/chat','/api/agent/continue'].includes(url.pathname)&&req.method==='POST'){
@@ -582,7 +589,7 @@ const server=http.createServer(async(req,res)=>{
    if(route==='/api/agent/bridge/pull'){bridgeJson(await bridge.pull());return;}
    if(route==='/api/agent/bridge/native-location'){bridgeJson(agentBridge.nativeLocation(thread,input.url));return;}
    if(route==='/api/agent/bridge/native-delivered'){bridgeJson(nativeIntro.delivered(thread,input)||nativeHistory.delivered(thread,input)||nativePC.delivered(thread,input));return;}
-   if(route==='/api/agent/bridge/native-activity'){if(typeof input.running!=='boolean')throw Error('Invalid activity status.');if(input.firstUserMessage!==undefined){const title=requireString(input.firstUserMessage,200).replace(/\s+/g,' ').trim().slice(0,42);if(!bridge.nativeFirstUserMessage)bridge.nativeFirstUserMessage=title;}bridge.nativeRunning=input.running;bridgeJson({ok:true});return;}
+   if(route==='/api/agent/bridge/native-activity'){if(typeof input.running!=='boolean')throw Error('Invalid activity status.');if(input.firstUserMessage!==undefined){const title=requireString(input.firstUserMessage,200).replace(/\s+/g,' ').trim().slice(0,42);if(!bridge.nativeFirstUserMessage)bridge.nativeFirstUserMessage=title;}if(bridge.nativeRunning&&!input.running)bridge.connection.finishedAt=Date.now();bridge.nativeRunning=input.running;bridgeJson({ok:true});return;}
    if(route==='/api/agent/bridge/native-invalid'){const result=nativePC.invalidProposal(thread,input);bridgeJson({...result,thread,reviewRequired:!result.duplicate});return;}
    if(route==='/api/agent/bridge/native-pc'){let result;try{result=nativePC.propose(thread,input);}catch(error){if(input.mokelSession!==nativePC.current(thread)?.session)throw error;result=nativePC.invalidProposal(thread,input,error.message);bridgeJson({...result,thread,reviewRequired:!result.duplicate});return;}if(!result.duplicate){const actions=nativePC.actions(thread).filter(a=>a.group===result.group);actions.forEach(a=>approvalPolicy.capture(a));void approvalPolicy.run(actions).catch(()=>{});}const reviewRequired=nativePC.actions(thread).some(a=>a.group===result.group&&a.status==='pending'&&!approvalPolicy.authorized(a));bridgeJson({...result,thread,reviewRequired});return;}
    if(route==='/api/agent/bridge/heartbeat'){const pc=nativePC.current(thread),open=!!bridge.openRequested;bridge.openRequested=false;bridgeJson({ok:true,open,delivery:nativeIntro.status(thread)?.state==='waiting'?nativeIntro.delivery(thread):nativeHistory.delivery(thread)||(!nativeHistory.current(thread)||['sent','error'].includes(nativeHistory.status(thread)?.state)?nativePC.delivery(thread):null),pc:pc?{session:pc.session}:null});return;}

@@ -152,7 +152,10 @@ test('ChatGPT adopts a saved URL from its provisional first-turn URL only once',
  assert.equal(sessions.nativeLocation('chatgpt',temporary).url,temporary);
  assert.throws(()=>sessions.nativeLocation('chatgpt','https://elsewhere.example/'),/changed/);
  assert.equal(sessions.nativeLocation('chatgpt',saved).url,saved);
- assert.throws(()=>sessions.nativeLocation('chatgpt',root+'c/39998c98-7a89-40fa-9410-c1fa82c58484'),/changed/);
+ const connection=sessions.status('chatgpt').connection.id;
+ assert.throws(()=>sessions.nativeLocation('chatgpt',root+'c/39998c98-7a89-40fa-9410-c1fa82c58484'),error=>error.code===409);
+ assert.equal(sessions.nativeLocation('chatgpt',saved).url,saved);
+ assert.equal(sessions.status('chatgpt').connection.id,connection);
 });
 
 test('Perplexity one-tap landing adopts one saved session and rejects another',t=>{

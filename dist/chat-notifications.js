@@ -1,0 +1,1 @@
+self.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(pages=>pages.find(p=>new URL(p.url).pathname==='/')?.focus()));});

@@ -132,7 +132,7 @@ function createChat(force=false){const existing=chat();if(!force&&existing&&!exi
 function ensureChat(){if(chat())return chat();const draft=$('#message-input').value,files=[...state.files];const c=createChat();c.draft=draft;c.files=files;state.files=files;$('#message-input').value=draft;renderFiles();resizeInput();return c;}
 async function readyChat(c){await c.ready;if(c.setupError)throw new Error(c.setupError);}
 function selectChat(id){voice.cancel();const old=chat();if(old){old.draft=$('#message-input').value;old.files=state.files}if(old?.id!==id&&state.modal)closeModal();state.active=id;const next=chat();agentSetup=next?.agentSetup||{browser:'',step:1,draft:null};state.agent=next?.agent||emptyAgent();state.files=next?.files||[];$('#message-input').value=next?.draft||'';closeSidebar();render(true);resizeInput()}
-function chatStatusMarkup(c){const status=chatStatus(c,c.id===state.active);if(!status)return '';const label=status==='running'?'Running':'New reply';return '<span class="chat-run-status '+status+'" role="img" aria-label="'+label+'" title="'+label+'"></span>'}
+function chatStatusMarkup(c){const waiting=c.waitingGroup||(c.mode==='api'&&c.messages.some(m=>!m.archived&&m.actions?.some(a=>!a.archived&&a.status==='pending')));const status=waiting?'running':chatStatus(c,c.id===state.active);if(!status)return '';const label=waiting?'Waiting for approval':status==='running'?'Running':'New reply';return '<span class="chat-run-status '+status+'" role="img" aria-label="'+label+'" title="'+label+'"></span>'}
 function renderNav(){const query=$('#chat-search').value.toLowerCase();const list=state.chats.filter(c=>c.title.toLowerCase().includes(query));$('#chat-count').textContent=state.chats.length;$('#chat-nav').innerHTML=list.length?list.map(c=>'<div class="chat-item '+(c.id===state.active?'selected':'')+'"><button class="chat-select" data-action="select-chat" data-id="'+c.id+'">'+icon('message-square')+'<span>'+esc(c.title)+'</span></button><div class="chat-actions"><button data-action="rename" data-id="'+c.id+'" aria-label="Rename '+esc(c.title)+'">'+icon('pencil')+'</button><button data-action="delete" data-id="'+c.id+'" aria-label="Remove '+esc(c.title)+'">'+icon('trash-2')+'</button></div>'+chatStatusMarkup(c)+'</div>').join(''):'<p class="sidebar-empty">'+(query?'No matching chats.':'Your next idea starts here.')+'</p>';icons()}
 function renderHeader(){scheduleAndroidHistory();renderLive();const connecting=websiteConnecting(chat());$('#website-connecting').hidden=!connecting;$('#website-connecting').setAttribute('aria-busy',String(connecting));document.querySelector('.workspace').classList.toggle('generator-mode',currentMode()==='generator');const c=chat();$('#composer-approval-slot').innerHTML=currentMode()!=='agent'||c?.messages.some(m=>pendingIds(m.actions||[]).length)?approvalSelect(c?.pc?.approvalMode,!!c?.pc?.connected):'';const m=currentMode()==='agent'?agentModel():c?.model||state.selected;$('#chat-title').textContent=c?.title||'New chat';$('#current-model').textContent=modelLabel(m);$('#destination').innerHTML='<span class="mode-tag">'+modeName()+'</span>'+(m?'Sending to <strong>'+esc(providerName(m.provider))+'</strong> · '+esc(m.name):'Connect your AI to start a conversation.');const connected=state.providers.filter(p=>p.connected).length;$('#connection-title').textContent=connected?connected+' provider'+(connected===1?'':'s')+' connected':'Connect your AI';$('.connection-indicator').classList.toggle('connected',!!connected);$('#status-button').classList.toggle('ready',!!connected);$('#status-button b').textContent=currentMode()==='agent'?(isEmbedded(c)?(c.embed.confirmed?'Website connected':'Check embedded website'):state.agent.connected?'Website connected':'Connect website'):connected?'Connected':'Connect AI';$('#status-button').classList.toggle('ready',currentMode()==='agent'?(isEmbedded(c)?!!c.embed.confirmed:state.agent.connected):!!connected);$('#pc-toggle').classList.toggle('on',!!c?.usePC);$('#pc-toggle').setAttribute('aria-pressed',String(!!c?.usePC));$('#pc-toggle span').textContent=clientPlatform(navigator)==='android'?(c?.usePC?'Android connected':'Use my Android'):(c?.usePC?'PC on':'Use my PC');$('#chat-prompt-label').textContent=c?.systemPrompt?'Edit chat prompt':'Chat system prompt';$('#workspace-label').textContent=c?.pc?.workspace||'No workspace selected';$('#workspace-label').title=c?.pc?.workspace||'';$('#workspace-initialize').hidden=!c?.pc?.connected||c.initializedWorkspace===c.pc.workspace||!!c.initializationPending;$('#workspace-change').textContent=c?.pc?.connected?'Change workspace':'Connect PC & workspace'}
 function safeMarkdown(text){const parsed=new DOMParser().parseFromString(marked.parse(text,{breaks:true,gfm:true}),'text/html');const allowed=new Set(['P','BR','STRONG','EM','DEL','CODE','PRE','H1','H2','H3','H4','H5','H6','UL','OL','LI','BLOCKQUOTE','TABLE','THEAD','TBODY','TR','TD','TH','HR','A']);for(const node of [...parsed.body.querySelectorAll('*')]){if(!allowed.has(node.tagName)){node.replaceWith(document.createTextNode(node.textContent));continue}for(const attr of [...node.attributes]){if(!(node.tagName==='A'&&attr.name==='href'||node.tagName==='OL'&&attr.name==='start'&&/^\d{1,9}$/.test(attr.value)))node.removeAttribute(attr.name)}if(node.tagName==='A'){if(!/^(https?:|mailto:)/i.test(node.getAttribute('href')||''))node.removeAttribute('href');node.setAttribute('target','_blank');node.setAttribute('rel','noopener noreferrer')}}return parsed.body.innerHTML}
@@ -735,6 +735,7 @@ async function drainAPIQueue(c){
     const result=await chatRequest('/api/chat',{thread:c.id,systemPrompt:c.systemPrompt,savedGlobalPrompt:c.savedGlobalPrompt,
      provider:model.provider,model:model.id,usePC:c.usePC,messages:historyMessages(c.messages)},c,model);
     c.messages.push({id:crypto.randomUUID(),role:'assistant',text:result.text,time:Date.now(),model,actions:result.actions,pcFailure:result.pcFailure});
+    if(!result.pcFailure)announceChatActivity(c,result.actions?.some(a=>a.status==='pending')?'Approval needed':'Reply finished');
     if(result.pcFailure&&state.active===c.id)notice('The model could not produce a valid PC request. Choose another model from the model picker.');
     if(actionRecord)actionRecord.apiResultStatus='sent';
     await queueAPIActionResults(c,c.messages.at(-1));
@@ -837,7 +838,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  else if(a==='load-chat-confirm')await applyChatImport();
  else if(a==='modes')modeDialog();
  else if(a==='other-modes')otherModesDialog();
- else if(a==='choose-mode'){b.disabled=true;try{await chooseMode(id)}catch(error){if($('#mode-error'))$('#mode-error').textContent=error.message;else notice(error.message)}finally{b.disabled=false}}
+ else if(a==='choose-mode'){if(['agent','api'].includes(id)&&!/MokelAndroid\/1/.test(navigator.userAgent)&&window.Notification?.permission==='default')void Notification.requestPermission().catch(()=>{});b.disabled=true;try{await chooseMode(id)}catch(error){if($('#mode-error'))$('#mode-error').textContent=error.message;else notice(error.message)}finally{b.disabled=false}}
  else if(a==='agent')await agentDialog();
  else if(a==='agent-create')await agentDialog(true,true);
  else if(a==='agent-chat-tools'){const c=chat();if(c?.embed){c.embed=null;embeddedView.remove(c.id);renderHeader();}await agentDialog(true,true,true);}
@@ -1090,16 +1091,35 @@ if(document.modelContext?.registerTool){try{document.modelContext.registerTool({
 init();
 
 const appClientId=crypto.randomUUID();let presenceBusy=false;
+function applyAgentActivity(c,agent){
+ const waiting=agent.approvalGroup||null,finished=agent.finishedAt||0;
+ if(waiting&&waiting!==c.waitingGroup)announceChatActivity(c,'Approval needed');
+ if(!waiting&&finished&&finished!==(c.lastFinished||0)){
+  c.completedUnread=c.id!==state.active;
+  announceChatActivity(c,'Reply finished');
+ }
+ if(!waiting)c.lastFinished=finished;
+ c.waitingGroup=waiting;
+}
+const chatNotifications='serviceWorker' in navigator?navigator.serviceWorker.register('/chat-notifications.js').catch(()=>null):null;
+function announceChatActivity(c,message){
+ const title=c.title||'Mokel chat';
+ if(/MokelAndroid\/1/.test(navigator.userAgent)){
+  location.href='mokel-alert://chat?title='+encodeURIComponent(title)+'&message='+encodeURIComponent(message)+'&id='+encodeURIComponent(c.id);
+ }else if(window.Notification?.permission==='granted'&&chatNotifications){
+  void chatNotifications.then(r=>r&&navigator.serviceWorker.ready).then(r=>r&&r.showNotification(title,{body:message,tag:c.id})).catch(()=>notify(title+' · '+message));
+ }else notify(title+' · '+message);
+}
 async function updateAgentPresence(){
  if(!state.csrf||presenceBusy)return;presenceBusy=true;
  try{
   const threads=state.chats.filter(c=>c.mode==='agent').map(c=>c.id);
   const result=await api('/api/agent/presence','POST',{clientId:appClientId,threads,active:true});
-  for(const agent of result.agents){const c=state.chats.find(c=>c.id===agent.thread);if(c)setAgent(c,agent);}
+  for(const agent of result.agents){const c=state.chats.find(c=>c.id===agent.thread);if(c){applyAgentActivity(c,agent);setAgent(c,agent);}}
   rememberActiveWebsites();renderHeader();renderNav();
  }catch{}finally{presenceBusy=false;}
 }
-setInterval(updateAgentPresence,10000);
+setInterval(updateAgentPresence,3000);
 document.querySelector('#message-input').addEventListener('input',scheduleAndroidHistory);
 window.addEventListener('pageshow',()=>void updateAgentPresence());
 window.addEventListener('online',()=>void updateAgentPresence());
