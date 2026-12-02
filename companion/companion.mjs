@@ -9,11 +9,11 @@ import crypto from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const here=path.dirname(fileURLToPath(import.meta.url));
-const workspace=path.resolve(here,'workspace');
+const workspace=path.resolve(process.env.MOKEL_COMPANION_WORKSPACE||path.join(here,'workspace'));
 fs.mkdirSync(workspace,{recursive:true});
 const root=fs.realpathSync(workspace);
 const token=crypto.randomBytes(24).toString('hex');
-const executions=new ExecutionStore(path.join(here,'.mokel-recovery'));
+const executions=new ExecutionStore(process.env.MOKEL_COMPANION_DATA_DIR||path.join(here,'.mokel-recovery'));
 function within(candidate,root){const rel=path.relative(root,candidate);return rel===''||(!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel))}
 export function safePath(relative,root){
  if(typeof relative!=='string'||relative.length>500||path.isAbsolute(relative)||relative.includes(':')||relative.includes('\0'))throw new Error('Use a relative workspace path.');

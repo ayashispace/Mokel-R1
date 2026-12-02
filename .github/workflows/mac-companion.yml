@@ -1,0 +1,31 @@
+name: Publish Mac Companion
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/mac/**', 'companion/**', '.github/workflows/mac-companion.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/mac/package.py "$RUNNER_TEMP/mokel-companion-mac.zip" "$RUNNER_TEMP/node"
+      - name: Verify the shipped runtime and Mac Companion
+        run: |
+          cd "$RUNNER_TEMP"
+          ditto -x -k mokel-companion-mac.zip extracted
+          cd "extracted/Mokel R1 Companion.app/Contents/Resources"
+          runtime=./node-arm64
+          if [ "$(uname -m)" = x86_64 ]; then runtime=./node-x64; fi
+          "$runtime" --check companion-ui.mjs
+          "$runtime" "$GITHUB_WORKSPACE/scripts/mac/smoke.mjs"
+      - name: Publish verified Companion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view mac-companion >/dev/null 2>&1; then
+            gh release create mac-companion --target "$GITHUB_SHA" --title "Mokel R1 Companion for Mac" --notes "Companion for Intel and Apple silicon Macs." --latest=false
+          fi
+          gh release upload mac-companion "$RUNNER_TEMP/mokel-companion-mac.zip" --clobber

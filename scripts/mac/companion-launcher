@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../Resources"
+case "$(uname -m)" in arm64) runtime=node-arm64;; x86_64) runtime=node-x64;; *) exit 1;; esac
+exec "./$runtime" companion-ui.mjs

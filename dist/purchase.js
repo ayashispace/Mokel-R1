@@ -1,3 +1,5 @@
+import {clientPlatform} from './platform.js';
+const desktopLabel=clientPlatform(navigator)==='darwin'?'Mac desktop app':'Windows desktop app';
 const params = new URLSearchParams(location.search);
 const platform = params.get('platform');
 if (params.get('from') === 'mokel') {
@@ -11,7 +13,7 @@ if (params.get('from') === 'mokel') {
 }
 const products={
  mobile:{name:'Mokel R1 Mobile',label:'Android APK',icon:'M',price:'₦5,000',title:'Mobile app coming soon',message:'The Android APK is still being prepared. Mobile checkout is paused until the app is ready.',button:'APK not available yet',fine:'You will be able to purchase the mobile app after its APK is ready.'},
- desktop:{name:'Mokel R1 Desktop',label:'Windows desktop app',icon:'D',price:'₦7,000',title:'Blaaiz sandbox setup pending',message:'Desktop checkout will use Blaaiz development mode. No real payment will be taken. Checkout is not active yet.',button:'Sandbox checkout setup pending',fine:'After a successful test checkout, you will receive a download link and code, with instructions to send the details to Mokel support on WhatsApp.'}
+ desktop:{name:'Mokel R1 Desktop',label:desktopLabel,icon:'D',price:'₦7,000',title:'Blaaiz sandbox setup pending',message:'Desktop checkout will use Blaaiz development mode. No real payment will be taken. Checkout is not active yet.',button:'Sandbox checkout setup pending',fine:'After a successful test checkout, you will receive a download link and code, with instructions to send the details to Mokel support on WhatsApp.'}
 };
 const product=products[platform];
 const title=document.querySelector('#purchase-title');
@@ -27,7 +29,7 @@ const fine=document.querySelector('#fine-print');
 
 if(product){
  title.textContent=product.name+'.';
- description.textContent=platform==='mobile'?'Android app price. The APK is not available to download yet.':'Windows desktop app. Sandbox checkout will not charge real money.';
+ description.textContent=platform==='mobile'?'Android app price. The APK is not available to download yet.':desktopLabel+'. Sandbox checkout will not charge real money.';
  name.textContent=product.name;
  platformLabel.textContent=product.label;
  icon.textContent=product.icon;
