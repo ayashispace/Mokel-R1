@@ -1,3 +1,4 @@
+import {readJsonResponse} from './dist/read-json.js';
 import {AndroidCompanions} from './lib/android-companion.mjs';
 import {CompanionRelay} from './lib/companion-relay.mjs';
 import {packBackup,unpackBackup} from './lib/workspace-backup.mjs';
@@ -113,7 +114,7 @@ async function companion(endpoint,bodyData,config=settings.pc){
  if(!config?.token)throw new Error('Connect the Companion first.');
  if(hosted)return activeTenant().companionRelay.request(endpoint,bodyData,config.token,()=>{const action=bodyData?.executionId&&pending.get(bodyData.executionId);if(action){if(action.status!=='running')throw Error('This PC request is no longer running.');nativePC.assertCurrent(action);chatSettings.assertCurrent(action);if(action.approvedBy&&!approvalPolicy.authorized(action))throw Error('Automatic approval was revoked before execution.');}});
  const response=await fetch('http://127.0.0.1:7821'+endpoint,{method:bodyData?'POST':'GET',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:bodyData?JSON.stringify(bodyData):undefined,signal:AbortSignal.timeout(endpoint==='/workspace/pick'?300000:bodyData?.action?.type==='run_command'?125000:65000)});
- const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error||'The companion could not complete this action.'),{details:result.details});return result;
+ const result=await readJsonResponse(response,'Companion '+endpoint);if(!response.ok)throw Object.assign(new Error(result.error||'The companion could not complete this action.'),{details:result.details});return result;
 }
 async function checkedWorkspace(config){
  const status=await companion('/status',null,config);
