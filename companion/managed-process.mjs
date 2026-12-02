@@ -56,7 +56,7 @@ export async function managedProcess(root,a){
  tasks.set(id,task);
  try{
   const source=path.join(folder,'project');await fs.mkdir(source,{mode:0o755});await snapshot(root,source);
-  await docker(['run','-d','--pull=never','--name',name,'--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','80','--memory','256m','--cpus','1','--user','65534:65534','--tmpfs','/tmp:rw,nosuid,nodev,size=64m','--log-driver','local','--log-opt','max-size=128k','--log-opt','max-file=1','--mount','type=bind,source='+source+',target=/source,readonly','-w','/tmp',image,'timeout','-k','5','300','sh','-c','cp -R /source/. /tmp/ && exec sh -c "$1"','mokel',a.command]);
+  await docker(['run','-d','--pull=never','--name',name,'--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','80','--memory','256m','--cpus','1','--user','65534:65534','--tmpfs','/tmp:rw,nosuid,nodev,size=64m','--log-driver','local','--log-opt','max-size=128k','--log-opt','max-file=1','--log-opt','compress=false','--mount','type=bind,source='+source+',target=/source,readonly','-w','/tmp',image,'timeout','-k','5','300','sh','-c','cp -R /source/. /tmp/ && exec sh -c "$1"','mokel',a.command]);
   task.timer=setTimeout(()=>void dispose(task).catch(()=>{}),600000);task.timer.unref();
   return JSON.stringify({process_id:id,timeoutSeconds:300,image});
  }catch(error){
