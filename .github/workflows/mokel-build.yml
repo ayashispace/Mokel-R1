@@ -1,5 +1,7 @@
 name: Mokel build verification
 on:
+  push:
+    branches: [mokel/github-build-verification]
   workflow_dispatch:
   pull_request:
 permissions:
