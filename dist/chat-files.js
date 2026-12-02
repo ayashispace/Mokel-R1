@@ -16,11 +16,11 @@ function file(v){
  return f;
 }
 function model(v){if(!v)return null;return {provider:str(v.provider,100),id:str(v.id,300),name:str(v.name||v.id,300),...(v.mode==='agent'?{mode:'agent'}:{})};}
-const types=['run_workflow','inspect_run','list_workflows','create_branch','propose_pull_request','deploy_pages','initialize_workspace','list_directory','read_file','write_file','edit_file','make_directory','delete_file','run_command','open_url'];
+const types=['start_process','read_process_output','stop_process','run_workflow','inspect_run','list_workflows','create_branch','propose_pull_request','deploy_pages','initialize_workspace','list_directory','read_file','write_file','edit_file','make_directory','delete_file','run_command','open_url'];
 const statuses=['pending','done','error','rejected','running'];
 function action(a){
  if(!types.includes(a?.type)||!statuses.includes(a.status))fail('Invalid saved action record.');
- return {type:a.type,status:a.status,...Object.fromEntries(['workflow','run_id','branch','base_branch','title','path','command','url','content','old_text','new_text','snapshotPath','result','error','workspace'].filter(k=>a[k]!==undefined).map(k=>[k,str(a[k])]))};
+ return {type:a.type,status:a.status,...Object.fromEntries(['process_id','workflow','run_id','branch','base_branch','title','path','command','url','content','old_text','new_text','snapshotPath','result','error','workspace'].filter(k=>a[k]!==undefined).map(k=>[k,str(a[k])]))};
 }
 function message(m){
  if(!['user','assistant'].includes(m?.role)||!Number.isFinite(m.time))fail();

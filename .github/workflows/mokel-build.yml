@@ -18,6 +18,10 @@ jobs:
       - run: npm ci --prefix lib/vendor --omit=dev
       - run: npm run check
       - run: node --test tests/github*.test.mjs tests/agent-sessions.test.mjs tests/native-pc.test.mjs
+      - name: Verify isolated process lifecycle
+        run: |
+          docker pull node:22-bookworm-slim
+          node scripts/managed-process-smoke.mjs
       - name: Test the workspace in Chrome
         run: node scripts/browser-smoke.mjs
       - uses: actions/upload-artifact@v4
