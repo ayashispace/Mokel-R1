@@ -1,3 +1,4 @@
+import {managedProcess} from './managed-process.mjs';
 import {runMacCommand,pickMacWorkspace} from './macos.mjs';
 import {ExecutionStore} from './execution-store.mjs';
 import {initializeWorkspace} from './initialization.mjs';
@@ -91,6 +92,7 @@ async function execute(a,root,expected){
  if(a.type==='write_file')return writeSafely(a,root,expected);
  if(a.type==='make_directory'){fs.mkdirSync(safePath(a.path,root),{recursive:true});return 'Created '+a.path}
  if(a.type==='delete_file'){const target=safePath(a.path,root);if(target===root)throw new Error('The workspace cannot be deleted.');requireRevision(target,expected);fs.unlinkSync(target);return 'Deleted '+a.path}
+ if(['start_process','read_process_output','stop_process'].includes(a.type))return managedProcess(root,a);
  if(a.type==='run_command')return process.platform==='darwin'?runMacCommand(a.command,root):runPowerShell(a.command,root);
  if(a.type==='open_url'){const url=new URL(a.url);if(!['https:','http:'].includes(url.protocol))throw new Error('Only HTTP and HTTPS links are allowed.');if(process.platform==='darwin'){await new Promise((resolve,reject)=>{const c=spawn('/usr/bin/open',[url.href],{stdio:'ignore',shell:false});c.once('error',reject);c.once('close',code=>code===0?resolve():reject(Error('Unable to open link.')));});return 'Opened '+url.href;}if(process.platform!=='win32')throw new Error('Opening links is unavailable on this operating system.');const encoded=Buffer.from("Start-Process -FilePath '"+url.href.replaceAll("'","''")+"'",'utf16le').toString('base64');await new Promise((resolve,reject)=>{const c=spawn('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',encoded],{windowsHide:true,stdio:'ignore'});c.on('error',reject);c.on('close',code=>code===0?resolve():reject(new Error('Unable to open link.')))});return 'Opened '+url.href}
  throw new Error('Unsupported action type.');

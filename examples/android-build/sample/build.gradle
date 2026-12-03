@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.mokel.sample'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.mokel.sample'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1'
+    }
+}
